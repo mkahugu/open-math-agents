@@ -10,8 +10,14 @@ edge-minimal triangle Ramsey graphs. The link proof is from SanskarX10's
 merged ancestor H4. The incidence-matrix density proof and oriented triangle
 count are from princek0's R2.H1, also used in mythintios's PR #9753.
 The bridge below identifies the two representations of an edge coloring. -/
+-- Changes from the reused proof: rewritten exists_maximal_tf (now via Mathlib Finite.exists_le_maximal
+-- and exists_of_maximal_cliqueFree_not_adj); rewritten proofs of outside_deg_two_in_c5 (uses cover_cycle_facts.1),
+-- cover_relabel_inverse, cover_cycle_facts and cover_pattern_certificate (decide +kernel); the block
+-- cycleEdges .. cover_cycle_facts moved before outside_deg_two_in_c5; open SimpleGraph added in Erdos151Seven.
 
 namespace Erdos151Seven
+
+open SimpleGraph
 
 private abbrev V := Fin 7
 
@@ -41,217 +47,17 @@ private lemma exists_maximal_tf (k : ℕ) (L : SimpleGraph (Fin k))
     ∃ (f : Fin k ↪ V) (M : SimpleGraph V),
       TF M ∧ Saturated M ∧ ∀ x y, L.Adj x y → M.Adj (f x) (f y) := by
   classical
-    let f : Fin k ↪ V :=
-      ⟨Fin.castLE hk, Fin.castLE_injective hk⟩
-    let B : V → V → Prop :=
-      fun x y => ∃ i j, f i = x ∧ f j = y ∧ L.Adj i j
-    have hBsym : ∀ x y, B x y → B y x := by
-      intro x y h
-      rcases h with ⟨i, j, hix, hjy, hij⟩
-      exact ⟨j, i, hjy, hix, L.symm.symm i j hij⟩
-    have hBloopy : ∀ x, ¬ B x x := by
-      intro x h
-      rcases h with ⟨i, j, hix, hjx, hij⟩
-      have heq : i = j := f.injective (hix.trans hjx.symm)
-      subst j
-      exact L.loopless.irrefl i hij
-    have hBtf : ∀ x y z, B x y → B y z → B z x → False := by
-      intro x y z hxy hyz hzx
-      rcases hxy with ⟨i, j, hix, hjy, hij⟩
-      rcases hyz with ⟨j', l, hj'y, hlz, hjl⟩
-      rcases hzx with ⟨l', i', hl'z, hix', hli⟩
-      have hj : j = j' := f.injective (hjy.trans hj'y.symm)
-      have hl : l = l' := f.injective (hlz.trans hl'z.symm)
-      have hi : i' = i := f.injective (hix'.trans hix.symm)
-      subst j'
-      subst l'
-      subst i'
-      have hneij : i ≠ j := by
-        intro heq
-        subst j
-        exact L.loopless.irrefl i hij
-      have hnejl : j ≠ l := by
-        intro heq
-        subst l
-        exact L.loopless.irrefl j hjl
-      have hneil : i ≠ l := by
-        intro heq
-        subst l
-        exact L.loopless.irrefl i hli
-      have hji : L.Adj j i := L.symm.symm i j hij
-      have hlj : L.Adj l j := L.symm.symm j l hjl
-      have hil : L.Adj i l := L.symm.symm l i hli
-      have hClique : L.IsClique (↑({i, j, l} : Finset (Fin k))) := by
-        intro a ha b hb hab
-        simp only [Finset.mem_coe, Finset.mem_insert, Finset.mem_singleton] at ha hb
-        rcases ha with rfl | rfl | rfl <;>
-          rcases hb with rfl | rfl | rfl <;>
-          first
-          | exact False.elim (hab rfl)
-          | exact hij
-          | exact hji
-          | exact hjl
-          | exact hlj
-          | exact hli
-          | exact hil
-      have hcard : ({i, j, l} : Finset (Fin k)).card = 3 := by
-        simp [hneij, hnejl, hneil]
-      have hNC : L.IsNClique 3 ({i, j, l} : Finset (Fin k)) :=
-        ⟨hClique, hcard⟩
-      exact (ht {i, j, l}) hNC
-    let S₀ : Finset (V × V) := Finset.univ.filter fun p => B p.1 p.2
-    have hS₀sym : ∀ x y, (x, y) ∈ S₀ → (y, x) ∈ S₀ := by
-      intro x y h
-      apply Finset.mem_filter.mpr
-      exact ⟨Finset.mem_univ _, hBsym x y (Finset.mem_filter.mp h).2⟩
-    have hS₀loop : ∀ x, (x, x) ∉ S₀ := by
-      intro x h
-      exact hBloopy x (Finset.mem_filter.mp h).2
-    have hS₀tf : ∀ x y z, (x, y) ∈ S₀ → (y, z) ∈ S₀ → (z, x) ∈ S₀ → False := by
-      intro x y z hxy hyz hzx
-      exact hBtf x y z
-        (Finset.mem_filter.mp hxy).2
-        (Finset.mem_filter.mp hyz).2
-        (Finset.mem_filter.mp hzx).2
-    have hS₀base : ∀ i j, L.Adj i j → (f i, f j) ∈ S₀ := by
-      intro i j hij
-      apply Finset.mem_filter.mpr
-      exact ⟨Finset.mem_univ _, ⟨i, j, rfl, rfl, hij⟩⟩
-    let Good (s : Finset (V × V)) : Prop :=
-      (∀ x y, (x, y) ∈ s → (y, x) ∈ s) ∧
-      (∀ x, (x, x) ∉ s) ∧
-      (∀ x y z, (x, y) ∈ s → (y, z) ∈ s → (z, x) ∈ s → False) ∧
-      (∀ i j, L.Adj i j → (f i, f j) ∈ s)
-    let C : Finset (Finset (V × V)) := Finset.univ.powerset.filter Good
-    have hC : C.Nonempty := by
-      refine ⟨S₀, Finset.mem_filter.mpr ⟨?_, ?_⟩⟩
-      · exact Finset.mem_powerset.mpr (by intro p hp; exact Finset.mem_univ p)
-      · exact ⟨hS₀sym, hS₀loop, hS₀tf, hS₀base⟩
-    have hnset : (C.image Finset.card).Nonempty := by
-      rcases hC with ⟨s, hs⟩
-      exact ⟨s.card, Finset.mem_image.mpr ⟨s, hs, rfl⟩⟩
-    let n : ℕ := (C.image Finset.card).max' hnset
-    have hnmem : n ∈ C.image Finset.card := Finset.max'_mem _ _
-    obtain ⟨S, hSC, hSn⟩ := Finset.mem_image.mp hnmem
-    have hSgood : Good S := (Finset.mem_filter.mp hSC).2
-    have hSmax (T : Finset (V × V)) (hT : Good T) : T.card ≤ S.card := by
-      have hTm : T ∈ C := Finset.mem_filter.mpr
-        ⟨Finset.mem_powerset.mpr (by intro p hp; exact Finset.mem_univ p), hT⟩
-      have hcard : T.card ∈ C.image Finset.card :=
-        Finset.mem_image.mpr ⟨T, hTm, rfl⟩
-      calc
-        T.card ≤ n := Finset.le_max' _ _ hcard
-        _ = S.card := hSn.symm
-    let M : SimpleGraph V :=
-      { Adj := fun x y => (x, y) ∈ S
-        symm := ⟨by
-          intro x y h
-          exact hSgood.1 x y h⟩
-        loopless := ⟨by
-          intro x h
-          exact hSgood.2.1 x h⟩ }
-    refine ⟨f, M, ?_, ?_, ?_⟩
-    · intro x y z hxy hyz hzx
-      exact hSgood.2.2.1 x y z hxy hyz hzx
-    · intro x y hxy hnot
-      by_contra hsat
-      have hNoCommon : ∀ z, ¬ ((x, z) ∈ S ∧ (y, z) ∈ S) := by
-        intro z hz
-        apply hsat
-        exact ⟨z, by simpa [M] using hz.1, by simpa [M] using hz.2⟩
-      let T : Finset (V × V) := S ∪ {(x, y), (y, x)}
-      let Extra (a b : V) : Prop :=
-        (a = x ∧ b = y) ∨ (a = y ∧ b = x)
-      have memT (a b : V) :
-          (a, b) ∈ T ↔ (a, b) ∈ S ∨ Extra a b := by
-        simp [T, Extra, Prod.mk.injEq]
-        tauto
-      have hextra (a b : V) : Extra a b → Extra b a := by
-        intro h
-        rcases h with ⟨ha, hb⟩ | ⟨ha, hb⟩
-        · exact Or.inr ⟨hb, ha⟩
-        · exact Or.inl ⟨hb, ha⟩
-      have hTloop : ∀ a, (a, a) ∉ T := by
-        intro a ha
-        rcases (memT a a).mp ha with hs | he
-        · exact hSgood.2.1 a hs
-        · rcases he with ⟨ha, hb⟩ | ⟨ha, hb⟩
-          · exact hxy (ha.symm.trans hb)
-          · exact hxy.symm (ha.symm.trans hb)
-      have htwoNew : ∀ a b c, Extra a b → Extra b c → c = a := by
-        intro a b c hab hbc
-        rcases hab with ⟨ha, hb⟩ | ⟨ha, hb⟩
-        · subst a
-          subst b
-          rcases hbc with ⟨hbx, hcy⟩ | ⟨hby, hcx⟩
-          · exact False.elim (hxy.symm hbx)
-          · exact hcx
-        · subst a
-          subst b
-          rcases hbc with ⟨hbx, hcy⟩ | ⟨hby, hcx⟩
-          · exact hcy
-          · exact False.elim (hxy hby)
-      have hsingleNew : ∀ a b c, Extra a b →
-          (b, c) ∈ S → (c, a) ∈ S → False := by
-        intro a b c hab hbc hca
-        rcases hab with ⟨ha, hb⟩ | ⟨ha, hb⟩
-        · subst a
-          subst b
-          exact hNoCommon c ⟨hSgood.1 c x hca, hbc⟩
-        · subst a
-          subst b
-          exact hNoCommon c ⟨hbc, hSgood.1 c y hca⟩
-      have hExtraLoop : ∀ a, ¬ Extra a a := by
-        intro a he
-        rcases he with ⟨ha, hb⟩ | ⟨ha, hb⟩
-        · exact hxy (ha.symm.trans hb)
-        · exact hxy.symm (ha.symm.trans hb)
-      have hTgood : Good T := by
-        refine ⟨?_, ?_, ?_, ?_⟩
-        · intro a b hab
-          rcases (memT a b).mp hab with hs | he
-          · exact (memT b a).mpr (Or.inl (hSgood.1 a b hs))
-          · exact (memT b a).mpr (Or.inr (hextra a b he))
-        · exact hTloop
-        · intro a b c hab hbc hca
-          rcases (memT a b).mp hab with habS | habE
-          · rcases (memT b c).mp hbc with hbcS | hbcE
-            · rcases (memT c a).mp hca with hcaS | hcaE
-              · exact hSgood.2.2.1 a b c habS hbcS hcaS
-              · exact hsingleNew c a b hcaE habS hbcS
-            · rcases (memT c a).mp hca with hcaS | hcaE
-              · exact hsingleNew b c a hbcE hcaS habS
-              · have heq : a = b := htwoNew b c a hbcE hcaE
-                subst a
-                exact hSgood.2.1 b habS
-          · rcases (memT b c).mp hbc with hbcS | hbcE
-            · rcases (memT c a).mp hca with hcaS | hcaE
-              · exact hsingleNew a b c habE hbcS hcaS
-              · have heq : b = c := htwoNew c a b hcaE habE
-                subst c
-                exact hSgood.2.1 b hbcS
-            · rcases (memT c a).mp hca with hcaS | hcaE
-              · have heq : c = a := htwoNew a b c habE hbcE
-                subst c
-                exact hSgood.2.1 a hcaS
-              · have heq : c = a := htwoNew a b c habE hbcE
-                subst c
-                exact hExtraLoop a hcaE
-        · intro i j hij
-          exact (memT (f i) (f j)).mpr
-            (Or.inl (hSgood.2.2.2 i j hij))
-      have hnew : (x, y) ∉ S := by
-        simpa [M] using hnot
-      have hstrict : S ⊂ T := by
-        refine ⟨Finset.subset_union_left, ?_⟩
-        intro hTS
-        have hxyT : (x, y) ∈ T :=
-          (memT x y).mpr (Or.inr (Or.inl ⟨rfl, rfl⟩))
-        exact hnew (hTS hxyT)
-      have hcard : S.card < T.card := Finset.card_lt_card hstrict
-      exact (not_le_of_gt hcard) (hSmax T hTgood)
-    · intro i j hij
-      exact hSgood.2.2.2 i j hij
+  obtain ⟨M, hle, hM⟩ := Finite.exists_le_maximal (p := fun H : SimpleGraph V => H.CliqueFree 3)
+    (a := L.map (Fin.castLEEmb hk)) fun s hs => by
+      obtain ⟨t, h, -⟩ := (isNClique_map_iff (by decide)).1 hs
+      exact ht t h
+  refine ⟨_, M, fun x y z a b c => hM.1 {x, y, z} (is3Clique_triple_iff.2 ⟨a, c.symm, b⟩),
+    fun x y hne hn => ?_, fun x y h => hle (map_adj_apply.2 h)⟩
+  obtain ⟨s, hx, hy, h1, h2⟩ := exists_of_maximal_cliqueFree_not_adj hM hne hn
+  have := Finset.card_insert_of_notMem hx ▸ h1.card_eq
+  obtain ⟨z, rfl⟩ := Finset.card_eq_one.1 (by omega : s.card = 1)
+  simp only [Finset.mem_singleton] at hx hy
+  exact ⟨z, h1.1 (by simp) (by simp) hx, h2.1 (by simp) (by simp) hy⟩
 
 private lemma exists_c5_of_not_bipartite (M : SimpleGraph V)
     (ht : TF M) (hs : Saturated M) (hb : ¬ Bip M) :
@@ -390,21 +196,63 @@ private lemma exists_c5_of_not_bipartite (M : SimpleGraph V)
           exact False.elim (hno ⟨p4, hcycle⟩)
     exact hb hB
 
+private def cycleEdges : List (V × V) :=
+  [(0, 1), (1, 2), (2, 3), (3, 4), (4, 0)]
+
+private def templateEdges (t : Fin 3) : List (V × V) :=
+  cycleEdges ++
+    (match t.val with
+      | 0 => [(5, 0), (5, 2), (6, 0), (6, 2)]
+      | 1 => [(5, 0), (5, 2), (6, 1), (6, 3), (5, 6)]
+      | _ => [(5, 0), (5, 2), (6, 2), (6, 4)])
+
+private def TemplateAdj (t : Fin 3) (x y : V) : Prop :=
+  (x, y) ∈ templateEdges t ∨ (y, x) ∈ templateEdges t
+
+private abbrev CoverStep (i j : Fin 5) : Prop := j = i + 1 ∨ i = j + 1
+
+private abbrev CoverDisjoint (i j k l : Fin 5) : Prop :=
+  i ≠ k ∧ i ≠ l ∧ j ≠ k ∧ j ≠ l
+
+private def coverPattern (i j k l : Fin 5) : List (V × V) :=
+  cycleEdges ++
+    ([(5, onCycle i), (5, onCycle j), (6, onCycle k), (6, onCycle l)] ++
+      (if CoverDisjoint i j k l then [(5, 6)] else []))
+
+private def coverRelabel (r : Fin 5) (b : Bool) (x : V) : V :=
+  if h : x.val < 5 then
+    let m : Fin 5 := ⟨x.val, h⟩
+    onCycle (if b then r - m else r + m)
+  else x
+
+private def coverInverse (r : Fin 5) (b : Bool) : Fin 5 :=
+  if b then r else 0 - r
+
+local instance (t : Fin 3) (x y : V) : Decidable (TemplateAdj t x y) := by
+  unfold TemplateAdj
+  infer_instance
+
+private theorem cover_relabel_inverse :
+    (∀ (r : Fin 5) (b : Bool) (x : V),
+       coverRelabel (coverInverse r b) b (coverRelabel r b x) = x) ∧
+    (∀ (r : Fin 5) (b : Bool) (x : V),
+       coverRelabel r b (coverRelabel (coverInverse r b) b x) = x) := by
+  constructor <;> decide +kernel
+
+private theorem cover_cycle_facts :
+    (∀ m : Fin 5, m = 0 ∨ m = 1 ∨ m = 2 ∨ m = 3 ∨ m = 4) ∧
+    (∀ m : Fin 5, (onCycle m, onCycle (m + 1)) ∈ cycleEdges) ∧
+    (∀ m n : Fin 5, m ≠ n → ¬ CoverStep m n →
+       ∃ z : Fin 5, CoverStep m z ∧ CoverStep n z) := by
+  decide +kernel
+
 private lemma outside_deg_two_in_c5 (M : SimpleGraph V)
     (ht : TF M) (hs : Saturated M) (a : Equiv.Perm V) (ha : HasC5 M a) :
     OutsideTwo M a := by
   intro u hu
   let x : Fin 5 → V := fun i => a (onCycle i)
   let P : Fin 5 → Prop := fun i => M.Adj u (x i)
-  have five (i : Fin 5) : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 := by
-    have hi : i.val < 5 := i.isLt
-    have hv : i.val = 0 ∨ i.val = 1 ∨ i.val = 2 ∨ i.val = 3 ∨ i.val = 4 := by omega
-    rcases hv with h | h | h | h | h
-    · exact Or.inl (Fin.ext h)
-    · exact Or.inr (Or.inl (Fin.ext h))
-    · exact Or.inr (Or.inr (Or.inl (Fin.ext h)))
-    · exact Or.inr (Or.inr (Or.inr (Or.inl (Fin.ext h))))
-    · exact Or.inr (Or.inr (Or.inr (Or.inr (Fin.ext h))))
+  have five := cover_cycle_facts.1
   have idx (r : Fin 5) :
       (r + 1) + 1 = r + 2 ∧ (r + 2) + 1 = r + 3 ∧
       (r + 3) + 2 = r ∧ (r + 4) + 1 = r ∧
@@ -539,58 +387,6 @@ private lemma outside_deg_two_in_c5 (M : SimpleGraph V)
   · rw [h] at hj
     exact False.elim (ind (i + 4) i (edge40 i) hj hi)
 
-private def cycleEdges : List (V × V) :=
-  [(0, 1), (1, 2), (2, 3), (3, 4), (4, 0)]
-
-private def templateEdges (t : Fin 3) : List (V × V) :=
-  cycleEdges ++
-    (match t.val with
-      | 0 => [(5, 0), (5, 2), (6, 0), (6, 2)]
-      | 1 => [(5, 0), (5, 2), (6, 1), (6, 3), (5, 6)]
-      | _ => [(5, 0), (5, 2), (6, 2), (6, 4)])
-
-private def TemplateAdj (t : Fin 3) (x y : V) : Prop :=
-  (x, y) ∈ templateEdges t ∨ (y, x) ∈ templateEdges t
-
-private abbrev CoverStep (i j : Fin 5) : Prop := j = i + 1 ∨ i = j + 1
-
-private abbrev CoverDisjoint (i j k l : Fin 5) : Prop :=
-  i ≠ k ∧ i ≠ l ∧ j ≠ k ∧ j ≠ l
-
-private def coverPattern (i j k l : Fin 5) : List (V × V) :=
-  cycleEdges ++
-    ([(5, onCycle i), (5, onCycle j), (6, onCycle k), (6, onCycle l)] ++
-      (if CoverDisjoint i j k l then [(5, 6)] else []))
-
-private def coverRelabel (r : Fin 5) (b : Bool) (x : V) : V :=
-  if h : x.val < 5 then
-    let m : Fin 5 := ⟨x.val, h⟩
-    onCycle (if b then r - m else r + m)
-  else x
-
-private def coverInverse (r : Fin 5) (b : Bool) : Fin 5 :=
-  if b then r else 0 - r
-
-local instance (t : Fin 3) (x y : V) : Decidable (TemplateAdj t x y) := by
-  unfold TemplateAdj
-  infer_instance
-
-private theorem cover_relabel_inverse :
-    (∀ (r : Fin 5) (b : Bool) (x : V),
-       coverRelabel (coverInverse r b) b (coverRelabel r b x) = x) ∧
-    (∀ (r : Fin 5) (b : Bool) (x : V),
-       coverRelabel r b (coverRelabel (coverInverse r b) b x) = x) := by
-  constructor <;> decide
-
-private theorem cover_cycle_facts :
-    (∀ m : Fin 5, m = 0 ∨ m = 1 ∨ m = 2 ∨ m = 3 ∨ m = 4) ∧
-    (∀ m : Fin 5, (onCycle m, onCycle (m + 1)) ∈ cycleEdges) ∧
-    (∀ m n : Fin 5, m ≠ n → ¬ CoverStep m n →
-       ∃ z : Fin 5, CoverStep m z ∧ CoverStep n z) := by
-  constructor
-  · decide
-  · constructor <;> decide
-
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 0 in
 private theorem cover_pattern_certificate :
@@ -598,7 +394,7 @@ private theorem cover_pattern_certificate :
       ∃ (r : Fin 5) (b : Bool) (t : Fin 3),
         (coverPattern i j k l).all (fun e =>
           decide (TemplateAdj t (coverRelabel r b e.1) (coverRelabel r b e.2))) = true := by
-  decide
+  decide +kernel
 
 private lemma three_templates_cover (M : SimpleGraph V)
     (ht : TF M) (_hs : Saturated M) (a : Equiv.Perm V)
